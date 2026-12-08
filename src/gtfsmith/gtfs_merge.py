@@ -808,7 +808,11 @@ def _merge_trip_data(
 
     # remap_values() is single pass, so overlapping keys/values can never chain
     if service_mapping:
-        other_unmatched_trips["service_id"] = gtfs_utils.remap_values(other_unmatched_trips["service_id"], service_mapping)
+        # str view: collision renames are keyed by str(service_id) (see _resolve_service_collisions)
+        other_unmatched_trips["service_id"] = gtfs_utils.remap_values(
+            other_unmatched_trips["service_id"].astype(str),
+            {str(k): str(v) for k, v in service_mapping.items()},
+        )
 
     if route_mapping and "route_id" in other_unmatched_trips.columns:
         other_unmatched_trips["route_id"] = gtfs_utils.remap_values(other_unmatched_trips["route_id"], route_mapping)

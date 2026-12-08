@@ -116,3 +116,19 @@ def test_from_zip_keeps_na_like_strings_as_ids(GTFS, tmp_path):
     # Blank cells are still missing, and numeric columns stay numeric.
     assert pd.isna(stops["location_type"].iloc[0])
     assert pd.api.types.is_integer_dtype(stops["location_type"])
+
+
+def test_read_zip_turns_whitespace_only_cells_into_na_in_mixed_columns(GTFS, tmp_path):
+    import zipfile
+
+    zip_path = tmp_path / "feed.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("stops.txt", "stop_id,stop_code,stop_lat\nS1,  ,46.5\nS2,,46.6\nS3,\t,46.7\nS4, A ,46.8\n")
+
+    stops = GTFS._read_zip(zip_path)["stops.txt"]
+
+    # Blank cells become NA; real values (even padded) are kept as-is.
+    assert stops["stop_code"].isna().tolist() == [True, True, True, False]
+    assert stops["stop_code"].iloc[3] == " A "
+    assert stops["stop_id"].tolist() == ["S1", "S2", "S3", "S4"]
+    assert pd.api.types.is_float_dtype(stops["stop_lat"])

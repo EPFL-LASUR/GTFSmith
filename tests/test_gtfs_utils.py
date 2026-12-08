@@ -296,3 +296,13 @@ def test_remap_values_empty_or_unmatched_mapping_is_noop(gtfs_utils):
 
     assert gtfs_utils.remap_values(series, {}) is series
     assert gtfs_utils.remap_values(series, {"z": "y"}) is series
+
+
+def test_remap_values_cross_type_mapping(gtfs_utils):
+    # int ids renamed to str ('other_5') and mixed int/str keys must not raise
+    series = pd.Series([5, 7, None], dtype="int64[pyarrow]")
+    assert gtfs_utils.remap_values(series, {7: 3, "5": "x", 5: "other_5"}).tolist() == ["other_5", 3, pd.NA]
+
+    # int values in a str column are not upcast to float
+    series = pd.Series(["1", "2"], dtype="string[pyarrow]")
+    assert gtfs_utils.remap_values(series, {"1": 5}).tolist() == ["5", "2"]

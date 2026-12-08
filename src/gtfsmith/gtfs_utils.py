@@ -24,10 +24,17 @@ def remap_values(series: pd.Series, mapping: dict) -> pd.Series:
     """
     if not mapping:
         return series
-    mask = series.isin(mapping.keys())
+    # object view: keys/values may not fit the column dtype (int ids vs 'other_5')
+    obj = series.astype(object)
+    mask = obj.isin(list(mapping.keys()))
     if not mask.any():
         return series
-    return series.mask(mask, series.map(mapping))
+    # list, not Series.map: map() would upcast int values to float
+    obj[mask] = [mapping[v] for v in obj[mask]]
+    try:
+        return obj.astype(series.dtype)
+    except (TypeError, ValueError):  # pyarrow.ArrowInvalid is a ValueError
+        return obj
 
 
 def convert_to_seconds(value):
