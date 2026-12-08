@@ -95,3 +95,24 @@ def test_from_zip_strips_column_whitespace_and_blanks_become_na(GTFS, tmp_path):
     # A whitespace-only stop_code must have become missing, not a literal
     # string of spaces.
     assert pd.isna(gtfs.files["stops.txt"]["stop_code"].iloc[0])
+
+def test_from_zip_keeps_na_like_strings_as_ids(GTFS, tmp_path):
+    import zipfile
+
+    zip_path = tmp_path / "feed.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\nAG1,A,http://a.example,Europe/Zurich\n")
+        # The German feed has a real stop with stop_id "nan".
+        zf.writestr("stops.txt", "stop_id,stop_name,stop_lat,stop_lon,location_type\nnan,Stop One,46.5,6.6,\nNA,Stop Two,46.6,6.7,0\n")
+        zf.writestr("routes.txt", "route_id,route_type\nR1,3\n")
+        zf.writestr("trips.txt", "route_id,service_id,trip_id\nR1,SV1,T1\n")
+        zf.writestr("stop_times.txt", "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,nan,1\nT1,08:05:00,08:05:00,NA,2\n")
+
+    gtfs = GTFS.from_zip(zip_path)
+
+    stops = gtfs.files["stops.txt"]
+    assert stops["stop_id"].tolist() == ["nan", "NA"]
+    assert gtfs.files["stop_times.txt"]["stop_id"].tolist() == ["nan", "NA"]
+    # Blank cells are still missing, and numeric columns stay numeric.
+    assert pd.isna(stops["location_type"].iloc[0])
+    assert pd.api.types.is_integer_dtype(stops["location_type"])
