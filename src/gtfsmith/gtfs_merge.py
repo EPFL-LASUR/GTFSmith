@@ -353,7 +353,7 @@ def _merge_stop_hierarchy(
 
     # Re-parent all surviving (unmatched) children of matched stations.
     if "parent_station" in second.columns:
-        second["parent_station"] = second["parent_station"].replace(parent_mapping)
+        second["parent_station"] = gtfs_utils.remap_values(second["parent_station"], parent_mapping)
 
     merged = pd.concat([first, second], ignore_index=True)
 
@@ -806,20 +806,16 @@ def _merge_trip_data(
         ~other_stop_times["trip_id"].isin(matched_other_trip_ids)
     ].copy()
 
-    # map() (not replace()) so overlapping keys/values can never chain
+    # remap_values() is single pass, so overlapping keys/values can never chain
     if service_mapping:
-        other_unmatched_trips["service_id"] = other_unmatched_trips["service_id"].map(
-            lambda s: service_mapping.get(s, s)
-        )
+        other_unmatched_trips["service_id"] = gtfs_utils.remap_values(other_unmatched_trips["service_id"], service_mapping)
 
     if route_mapping and "route_id" in other_unmatched_trips.columns:
-        other_unmatched_trips["route_id"] = other_unmatched_trips["route_id"].map(
-            lambda r: route_mapping.get(r, r)
-        )
+        other_unmatched_trips["route_id"] = gtfs_utils.remap_values(other_unmatched_trips["route_id"], route_mapping)
 
     # Replace the stop IDs in the surviving stop times
     if stop_id_mapping:
-        other_unmatched_stop_times["stop_id"] = other_unmatched_stop_times["stop_id"].replace(stop_id_mapping)
+        other_unmatched_stop_times["stop_id"] = gtfs_utils.remap_values(other_unmatched_stop_times["stop_id"], stop_id_mapping)
     
     # Merging trips and stop times
     merged_trips = pd.concat([self_trips, other_unmatched_trips], ignore_index=True)
@@ -1158,7 +1154,7 @@ def _service_mapping(self: "GTFS", service_matches: pd.DataFrame) -> dict[str, s
     for matched services
 
     Kept in the ORIGINAL dtype of trips.txt["service_id"], because it is used
-    directly against the merged trips.txt column via .replace().
+    directly against the trips.txt service_id column via remap_values().
     """
 
     if service_matches.empty:
@@ -1236,7 +1232,7 @@ def merge_services(
     # String-keyed copy used only for comparisons against _service_dates()
     # output (which always stringifies service_id). Kept separate from
     # service_mapping because that dict must stay in trips.txt's native
-    # dtype to match correctly inside .replace() below.
+    # dtype to match trips.txt values in _merge_trip_data().
     service_mapping_str = {str(k): str(v) for k, v in service_mapping.items()}
 
     # Services that actually occur in the final trips table
@@ -1429,7 +1425,7 @@ def _merge_agency_data(
 
     merged_routes = merged_routes.copy()
     merged_routes.loc[is_other_route, "agency_id"] = (
-        merged_routes.loc[is_other_route, "agency_id"].astype(str).replace(agency_mapping)
+        gtfs_utils.remap_values(merged_routes.loc[is_other_route, "agency_id"].astype(str), agency_mapping)
     )
 
     # Merge agencies
@@ -1516,16 +1512,16 @@ def merge_transfers(
 
     # Remap other's transfers onto the merged stop hierarchy
     # Covers both matched parent and children stops
-    other_transfers["from_stop_id"] = other_transfers["from_stop_id"].replace(stop_id_mapping)
-    other_transfers["to_stop_id"] = other_transfers["to_stop_id"].replace(stop_id_mapping)
+    other_transfers["from_stop_id"] = gtfs_utils.remap_values(other_transfers["from_stop_id"], stop_id_mapping)
+    other_transfers["to_stop_id"] = gtfs_utils.remap_values(other_transfers["to_stop_id"], stop_id_mapping)
 
     if trip_id_mapping:
-        other_transfers["from_trip_id"] = other_transfers["from_trip_id"].replace(trip_id_mapping)
-        other_transfers["to_trip_id"] = other_transfers["to_trip_id"].replace(trip_id_mapping)
+        other_transfers["from_trip_id"] = gtfs_utils.remap_values(other_transfers["from_trip_id"], trip_id_mapping)
+        other_transfers["to_trip_id"] = gtfs_utils.remap_values(other_transfers["to_trip_id"], trip_id_mapping)
 
     if route_mapping:
-        other_transfers["from_route_id"] = other_transfers["from_route_id"].map(lambda r: route_mapping.get(r, r))
-        other_transfers["to_route_id"] = other_transfers["to_route_id"].map(lambda r: route_mapping.get(r, r))
+        other_transfers["from_route_id"] = gtfs_utils.remap_values(other_transfers["from_route_id"], route_mapping)
+        other_transfers["to_route_id"] = gtfs_utils.remap_values(other_transfers["to_route_id"], route_mapping)
 
     # Split generic (station-level) vs trip-specific rows 
     is_trip_specific = self_transfers["transfer_type"].isin({"4", "5"})
