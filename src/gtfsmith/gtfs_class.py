@@ -87,7 +87,7 @@ class GTFS:
                 file_name = Path(member).name
 
                 with zip_file.open(member) as f:
-                    files[file_name] = pd.read_csv(f, dtype_backend="pyarrow")
+                    files[file_name] = pd.read_csv(f, dtype_backend="pyarrow", keep_default_na=False, na_values=[""]) # Only blanks are missing: "nan", "NA", "null" can be real IDs
                     files[file_name].columns = files[file_name].columns.str.strip() # Normalize column name
                     files[file_name] = files[file_name].replace(r"^\s*$", pd.NA, regex=True) # Convert empty / whitespace-only strings to missing values
 
