@@ -350,3 +350,20 @@ class TestRoutesEndToEnd:
 
         trip_routes = set(merged.files["trips.txt"]["route_id"])
         assert trip_routes <= set(merged.files["routes.txt"]["route_id"])
+
+def test_merge_agency_data_remaps_matched_numeric_agency_ids(gm):
+    from conftest import BareGTFS
+
+    def agencies(ids):
+        return pd.DataFrame({"agency_id": ids, "agency_name": [f"A{i}" for i in ids]})
+
+    self_feed = BareGTFS({"agency.txt": agencies([1])})
+    other_feed = BareGTFS({"agency.txt": agencies([2])})
+    merged_routes = pd.DataFrame({"route_id": ["R1", "R2"], "agency_id": [1, 2]})
+    matches = pd.DataFrame({"first_agency_id": [1], "second_agency_id": [2]})
+
+    routes, merged_agency = gm._merge_agency_data(self_feed, other_feed, merged_routes, matches, other_route_final_ids={"R2"})
+
+    # other's agency 2 was matched to self's 1: its route must follow, not point to the dropped agency
+    assert routes["agency_id"].tolist() == ["1", "1"]
+    assert merged_agency["agency_id"].tolist() == ["1"]

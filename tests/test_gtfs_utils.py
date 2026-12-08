@@ -303,6 +303,14 @@ def test_remap_values_cross_type_mapping(gtfs_utils):
     series = pd.Series([5, 7, None], dtype="int64[pyarrow]")
     assert gtfs_utils.remap_values(series, {7: 3, "5": "x", 5: "other_5"}).tolist() == ["other_5", 3, pd.NA]
 
-    # int values in a str column are not upcast to float
+    # int values in a str column are not upcast to float nor stringified
     series = pd.Series(["1", "2"], dtype="string[pyarrow]")
-    assert gtfs_utils.remap_values(series, {"1": 5}).tolist() == ["5", "2"]
+    assert gtfs_utils.remap_values(series, {"1": 5}).tolist() == [5, "2"]
+
+
+def test_remap_values_never_coerces_into_numpy_or_category_dtypes(gtfs_utils):
+    # numpy/categorical casts don't raise, they coerce: must fall back to object
+    assert gtfs_utils.remap_values(pd.Series([5, 6]), {5: "007"}).tolist() == ["007", 6]
+    assert gtfs_utils.remap_values(pd.Series(["a", "b"], dtype="category"), {"a": "z"}).tolist() == ["z", "b"]
+    # a lossless cast back keeps the dtype
+    assert gtfs_utils.remap_values(pd.Series([5, 6]), {5: 7}).dtype == "int64"

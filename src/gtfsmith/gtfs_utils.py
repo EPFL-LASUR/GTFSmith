@@ -31,10 +31,15 @@ def remap_values(series: pd.Series, mapping: dict) -> pd.Series:
         return series
     # list, not Series.map: map() would upcast int values to float
     obj[mask] = [mapping[v] for v in obj[mask]]
+    # Cast back only if lossless: numpy/categorical dtypes coerce instead of
+    # raising ('007' -> 7, unknown category -> NaN).
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return obj
     try:
-        return obj.astype(series.dtype)
+        cast = obj.astype(series.dtype)
     except (TypeError, ValueError):  # pyarrow.ArrowInvalid is a ValueError
         return obj
+    return cast if cast.astype(object).equals(obj) else obj
 
 
 def convert_to_seconds(value):
@@ -352,7 +357,7 @@ def _build_parent_merge_mapping(
 def _remap_parent_references(
     gtfs,
     parent_mapping: dict[str, str],
-) -> None:
+) -> "GTFS":
     """
     Remap references to losing parent station IDs.
     Children keep their own stop_ids.

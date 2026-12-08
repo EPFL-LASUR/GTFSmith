@@ -808,7 +808,9 @@ def _merge_trip_data(
 
     # remap_values() is single pass, so overlapping keys/values can never chain
     if service_mapping:
-        # str view: collision renames are keyed by str(service_id) (see _resolve_service_collisions)
+        # str view: collision renames are keyed by str(service_id) (see _resolve_service_collisions).
+        # Both sides go to str so the merged column has a single type.
+        self_trips = self_trips.assign(service_id=self_trips["service_id"].astype(str))
         other_unmatched_trips["service_id"] = gtfs_utils.remap_values(
             other_unmatched_trips["service_id"].astype(str),
             {str(k): str(v) for k, v in service_mapping.items()},
@@ -1157,8 +1159,8 @@ def _service_mapping(self: "GTFS", service_matches: pd.DataFrame) -> dict[str, s
         
     for matched services
 
-    Kept in the ORIGINAL dtype of trips.txt["service_id"], because it is used
-    directly against the trips.txt service_id column via remap_values().
+    Keys/values keep the native service_id dtype; _merge_trip_data() stringifies
+    them to match the str-keyed collision renames.
     """
 
     if service_matches.empty:
@@ -1233,10 +1235,8 @@ def merge_services(
     self is authoritative for matched services.
     """
 
-    # String-keyed copy used only for comparisons against _service_dates()
-    # output (which always stringifies service_id). Kept separate from
-    # service_mapping because that dict must stay in trips.txt's native
-    # dtype to match trips.txt values in _merge_trip_data().
+    # String-keyed copy for comparisons against _service_dates() output and
+    # merged trips (both stringify service_id).
     service_mapping_str = {str(k): str(v) for k, v in service_mapping.items()}
 
     # Services that actually occur in the final trips table
@@ -1374,8 +1374,9 @@ def _merge_agency_data(
     other_route_final_ids: set[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
 
-    self_agencies = self.files["agency.txt"]
-    other_agencies = other.files["agency.txt"]
+    # agency_id as str everywhere: renames are 'other_<id>' and int columns can't hold them
+    self_agencies = self.files["agency.txt"].assign(agency_id=lambda d: d["agency_id"].astype(str))
+    other_agencies = other.files["agency.txt"].assign(agency_id=lambda d: d["agency_id"].astype(str))
 
     required_columns = {
         "first_agency_id",
@@ -1388,8 +1389,8 @@ def _merge_agency_data(
         raise ValueError(f"agency_matches is missing columns: {sorted(missing)}")
 
     # Build agency mapping
-    agency_mapping = dict(zip(agency_matches["second_agency_id"], agency_matches["first_agency_id"]))
-    matched_other_agency_ids = set(agency_matches["second_agency_id"])
+    agency_mapping = dict(zip(agency_matches["second_agency_id"].astype(str), agency_matches["first_agency_id"].astype(str)))
+    matched_other_agency_ids = set(agency_matches["second_agency_id"].astype(str))
 
     # Find unmatched agencies
     other_unmatched_agencies = other_agencies[~other_agencies["agency_id"].isin(matched_other_agency_ids)].copy()
@@ -1427,9 +1428,9 @@ def _merge_agency_data(
         other_route_final_ids = set(other.files["routes.txt"]["route_id"].astype(str))
     is_other_route = merged_routes["route_id"].astype(str).isin(other_route_final_ids)
 
-    merged_routes = merged_routes.copy()
-    merged_routes.loc[is_other_route, "agency_id"] = (
-        gtfs_utils.remap_values(merged_routes.loc[is_other_route, "agency_id"].astype(str), agency_mapping)
+    merged_routes = merged_routes.assign(agency_id=merged_routes["agency_id"].astype(str))
+    merged_routes.loc[is_other_route, "agency_id"] = gtfs_utils.remap_values(
+        merged_routes.loc[is_other_route, "agency_id"], agency_mapping
     )
 
     # Merge agencies

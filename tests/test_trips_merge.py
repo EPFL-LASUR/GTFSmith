@@ -115,3 +115,17 @@ def test_merge_trip_data_keeps_only_unmatched_other_trips_and_remaps_stops(gm, f
     # stop ids -- STAb_3 was never matched so it is not remapped.
     t2b_stops = set(merged_stop_times.loc[merged_stop_times["trip_id"] == "T2b", "stop_id"])
     assert t2b_stops == {"STAb_3", "STC_1"}
+
+def test_merge_trip_data_numeric_service_ids_get_renamed_and_one_type(gm):
+    def feed(trip_id):
+        return BareGTFS({
+            "trips.txt": pd.DataFrame({"trip_id": [trip_id], "service_id": pd.array([5], dtype="int64[pyarrow]")}),
+            "stop_times.txt": pd.DataFrame([{"trip_id": trip_id, "stop_sequence": 1, "stop_id": "S1",
+                                             "arrival_time": "08:00:00", "departure_time": "08:00:00"}]),
+        })
+
+    matches = pd.DataFrame(columns=["first_trip_id", "second_trip_id"])
+    # other's service 5 collides with self's 5 -> str-keyed rename, as _resolve_service_collisions builds it
+    trips, _ = gm._merge_trip_data(feed("A"), feed("B"), matches, service_mapping={"5": "other_5"}, route_mapping={})
+
+    assert trips["service_id"].tolist() == ["5", "other_5"]
