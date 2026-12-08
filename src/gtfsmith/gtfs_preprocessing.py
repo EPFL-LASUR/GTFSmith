@@ -34,7 +34,7 @@ def _remap_stop_references(gtfs: GTFS, mapping: dict) -> None:
             if column not in table.columns:
                 continue
             original = table[column]
-            remapped = original.replace(mapping)
+            remapped = gtfs_utils.remap_values(original, mapping)
             changed |= original.isin(mapping.keys())
             table[column] = remapped
 
@@ -169,24 +169,22 @@ def prefix_stop_ids(
 
     stops = files.pop("stops.txt")
 
-    stop_id_mapping = {
-        stop_id: f"{prefix}{stop_id}"
-        for stop_id in stops["stop_id"].astype(str).unique()
-    }
+    stop_ids = stops["stop_id"].astype(str)
+    known_ids = pd.Index(stop_ids.unique())
 
-    stops["stop_id"] = stops["stop_id"].astype(str).replace(stop_id_mapping)
+    def _prefix_known(column: pd.Series) -> pd.Series:
+        # Vectorized: Series.replace(dict) is ~O(keys x rows), unusable on large feeds.
+        return column.where(~column.isin(known_ids), prefix + column)
+
+    stops["stop_id"] = prefix + stop_ids
 
     if "parent_station" in stops.columns:
-        stops["parent_station"] = (
-            stops["parent_station"]
-            .astype("string")
-            .replace(stop_id_mapping)
-        )
+        stops["parent_station"] = _prefix_known(stops["parent_station"].astype("string"))
 
     # stop_times.txt
     stop_times = files.pop("stop_times.txt")
 
-    stop_times["stop_id"] = stop_times["stop_id"].astype(str).replace(stop_id_mapping)
+    stop_times["stop_id"] = _prefix_known(stop_times["stop_id"].astype(str))
 
     # transfers.txt
     transfers = files.pop("transfers.txt", None)
@@ -194,11 +192,7 @@ def prefix_stop_ids(
     if transfers is not None:
         for column in ("from_stop_id", "to_stop_id"):
             if column in transfers.columns:
-                transfers[column] = (
-                    transfers[column]
-                    .astype("string")
-                    .replace(stop_id_mapping)
-                )
+                transfers[column] = _prefix_known(transfers[column].astype("string"))
 
         files["transfers.txt"] = transfers
 

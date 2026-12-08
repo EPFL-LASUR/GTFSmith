@@ -89,7 +89,12 @@ class GTFS:
                 with zip_file.open(member) as f:
                     files[file_name] = pd.read_csv(f, dtype_backend="pyarrow", keep_default_na=False, na_values=[""]) # Only blanks are missing: "nan", "NA", "null" can be real IDs
                     files[file_name].columns = files[file_name].columns.str.strip() # Normalize column name
-                    files[file_name] = files[file_name].replace(r"^\s*$", pd.NA, regex=True) # Convert empty / whitespace-only strings to missing values
+                    df = files[file_name]
+                    # Convert whitespace-only strings to missing values (empty ones already are).
+                    # Vectorized per string column: DataFrame.replace(regex=True) is ~7x slower.
+                    for column in df.columns:
+                        if pd.api.types.is_string_dtype(df[column]):
+                            df[column] = df[column].mask(df[column].str.fullmatch(r"\s*", na=False))
 
         return files
 

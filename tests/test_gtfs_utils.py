@@ -269,3 +269,48 @@ def test_normalize_route_type_maps_extended_types_to_basic(gtfs_utils, extended,
 @pytest.mark.parametrize("already_basic", [0, 1, 2, 3, 4, 5, 6, 7])
 def test_normalize_route_type_passes_through_already_basic_types(gtfs_utils, already_basic):
     assert gtfs_utils.normalize_route_type(already_basic) == already_basic
+
+# remap_values
+def test_remap_values_matches_replace_without_chaining(gtfs_utils):
+    series = pd.Series(["a", "b", None, "c"], dtype="string[pyarrow]")
+    mapping = {"a": "b", "b": "x"}
+
+    result = gtfs_utils.remap_values(series, mapping)
+
+    # Single pass: "a" -> "b" is not chained to "x"; unknown and missing values untouched
+    assert result.tolist() == ["b", "x", pd.NA, "c"]
+    assert result.dtype == series.dtype
+
+
+def test_remap_values_keeps_integer_dtype(gtfs_utils):
+    series = pd.Series([1, 2, None], dtype="int64[pyarrow]")
+
+    result = gtfs_utils.remap_values(series, {1: 10})
+
+    assert result.tolist() == [10, 2, pd.NA]
+    assert result.dtype == series.dtype
+
+
+def test_remap_values_empty_or_unmatched_mapping_is_noop(gtfs_utils):
+    series = pd.Series(["a", "b"], dtype="string[pyarrow]")
+
+    assert gtfs_utils.remap_values(series, {}) is series
+    assert gtfs_utils.remap_values(series, {"z": "y"}) is series
+
+
+def test_remap_values_cross_type_mapping(gtfs_utils):
+    # int ids renamed to str ('other_5') and mixed int/str keys must not raise
+    series = pd.Series([5, 7, None], dtype="int64[pyarrow]")
+    assert gtfs_utils.remap_values(series, {7: 3, "5": "x", 5: "other_5"}).tolist() == ["other_5", 3, pd.NA]
+
+    # int values in a str column are not upcast to float nor stringified
+    series = pd.Series(["1", "2"], dtype="string[pyarrow]")
+    assert gtfs_utils.remap_values(series, {"1": 5}).tolist() == [5, "2"]
+
+
+def test_remap_values_never_coerces_into_numpy_or_category_dtypes(gtfs_utils):
+    # numpy/categorical casts don't raise, they coerce: must fall back to object
+    assert gtfs_utils.remap_values(pd.Series([5, 6]), {5: "007"}).tolist() == ["007", 6]
+    assert gtfs_utils.remap_values(pd.Series(["a", "b"], dtype="category"), {"a": "z"}).tolist() == ["z", "b"]
+    # a lossless cast back keeps the dtype
+    assert gtfs_utils.remap_values(pd.Series([5, 6]), {5: 7}).dtype == "int64"

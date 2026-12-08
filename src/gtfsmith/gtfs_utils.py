@@ -15,6 +15,33 @@ from .gtfs_schema import GTFS_Schema
 ######## ------------------ helpers for the merge ------------------ ########
 
 
+def remap_values(series: pd.Series, mapping: dict) -> pd.Series:
+    """Replace values that are keys of `mapping`, leave the others unchanged.
+
+    Vectorized equivalent of `series.replace(mapping)`: replace() with a dict
+    costs ~O(keys x rows), which is unusable on large feeds. Single pass, so
+    overlapping keys/values never chain.
+    """
+    if not mapping:
+        return series
+    # object view: keys/values may not fit the column dtype (int ids vs 'other_5')
+    obj = series.astype(object)
+    mask = obj.isin(list(mapping.keys()))
+    if not mask.any():
+        return series
+    # list, not Series.map: map() would upcast int values to float
+    obj[mask] = [mapping[v] for v in obj[mask]]
+    # Cast back only if lossless: numpy/categorical dtypes coerce instead of
+    # raising ('007' -> 7, unknown category -> NaN).
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return obj
+    try:
+        cast = obj.astype(series.dtype)
+    except (TypeError, ValueError):  # pyarrow.ArrowInvalid is a ValueError
+        return obj
+    return cast if cast.astype(object).equals(obj) else obj
+
+
 def convert_to_seconds(value):
     """Convert hhmmss to seconds"""
 
@@ -330,7 +357,7 @@ def _build_parent_merge_mapping(
 def _remap_parent_references(
     gtfs,
     parent_mapping: dict[str, str],
-) -> None:
+) -> "GTFS":
     """
     Remap references to losing parent station IDs.
     Children keep their own stop_ids.
@@ -344,7 +371,7 @@ def _remap_parent_references(
 
     if "parent_station" in stops.columns:
 
-        stops["parent_station"] = stops["parent_station"].replace(parent_mapping)
+        stops["parent_station"] = remap_values(stops["parent_station"], parent_mapping)
 
     gtfs.files["stops.txt"] = stops
 
